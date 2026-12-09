@@ -2,7 +2,7 @@
   "info": {
     "name": "TP Keycloak 19 · version cours",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
-    "description": "Démo locale uniquement. La collection lit et conserve les jetons en mémoire Postman. Ne pas exporter de jetons ni de variables après exécution."
+    "description": "Démo locale uniquement. La collection lit et conserve les jetons en mémoire Postman. Ne pas exporter de jetons ni de variables après exécution.\nLes contrôles négatifs de signature et d’en-tête sont comparés au même endpoint Commandes avec le jeton utilisateur intact. La vérification cryptographique locale via JWKS se fait avec tests/smoke.py."
   },
   "item": [
     {
@@ -59,8 +59,19 @@
               "    if (!jwt) return;",
               "    const parts = jwt.split(\".\");",
               "    const decode = x => JSON.parse(Buffer.from(x.replace(/-/g, \"+\").replace(/_/g, \"/\"), \"base64\").toString(\"utf8\"));",
+              "    pm.test(name + \" — trois segments base64url\", () => { pm.expect(parts).to.have.lengthOf(3); parts.forEach(part => pm.expect(part).to.match(/^[A-Za-z0-9_-]+$/)); });",
               "    const header = decode(parts[0]);",
+              "    pm.test(name + \" — en-tête JWT signé\", () => { pm.expect(header.typ).to.eql(\"JWT\"); pm.expect(header.kid).to.be.a(\"string\").and.not.empty; pm.expect(header.alg).to.eql(name === \"Access JWT\" ? \"RS256\" : \"HS256\"); });",
               "    const {iss, aud, azp, typ, iat, exp, realm_access} = decode(parts[1]);",
+              "    pm.test(name + \" — émetteur, client et dates\", () => {",
+              "      pm.expect(iss).to.eql(pm.variables.get(\"issuer\"));",
+              "      pm.expect(azp).to.eql(\"tp-postman\");",
+              "      pm.expect(exp).to.be.greaterThan(iat);",
+              "    });",
+              "    pm.test(name + \" — type et audience attendus\", () => {",
+              "      pm.expect(typ).to.eql(name === \"Access JWT\" ? \"Bearer\" : \"Refresh\");",
+              "      if (name === \"Access JWT\") pm.expect([].concat(aud)).to.include(\"tp-api\");",
+              "    });",
               "    // Inspection pédagogique locale : aucun jeton brut ni signature dans la console.",
               "    console.log(name, {alg: header.alg, kid: header.kid, iss, aud, azp, typ, iat, exp, duree: exp-iat, roles: realm_access && realm_access.roles});",
               "    return {exp, iat};",
@@ -69,11 +80,16 @@
               "  const access = inspect(\"Access JWT\", data.access_token);",
               "  if (data.refresh_token) {",
               "    pm.collectionVariables.set(\"refresh_token\", data.refresh_token);",
-              "    inspect(\"Refresh JWT\", data.refresh_token);",
+              "    const refresh = inspect(\"Refresh JWT\", data.refresh_token);",
+              "    const expectedRefresh = pm.variables.get(\"expected_refresh_ttl\");",
+              "    if (expectedRefresh) {",
+              "      pm.test(\"Durée Refresh JWT conforme à la session\", () => pm.expect(refresh.exp-refresh.iat).to.eql(Number(expectedRefresh)));",
+              "    }",
               "  } else {",
+              "    pm.test(\"Refresh token reçu\", () => pm.expect(data.refresh_token).to.be.a(\"string\"));",
               "    pm.collectionVariables.unset(\"refresh_token\");",
               "  }",
-              "  const expected = pm.collectionVariables.get(\"expected_access_ttl\");",
+              "  const expected = pm.variables.get(\"expected_access_ttl\");",
               "  if (expected) {",
               "    pm.test(\"Durée Access JWT conforme à la configuration\", () => pm.expect(access.exp-access.iat).to.eql(Number(expected)));",
               "  }",
@@ -141,7 +157,7 @@
               "  } else {",
               "    pm.collectionVariables.unset(\"refresh_token\");",
               "  }",
-              "  const expected = pm.collectionVariables.get(\"expected_access_ttl\");",
+              "  const expected = pm.variables.get(\"expected_access_ttl\");",
               "  if (expected) {",
               "    pm.test(\"Durée Access JWT conforme à la configuration\", () => pm.expect(access.exp-access.iat).to.eql(Number(expected)));",
               "  }",
@@ -290,7 +306,87 @@
       ]
     },
     {
-      "name": "08 · Détail : Commandes → Inventaire (Feign) → 200",
+      "name": "08 · Commandes — signature invalide → 401",
+      "request": {
+        "method": "GET",
+        "url": "{{app}}/api/orders",
+        "auth": {
+          "type": "noauth"
+        },
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{invalid_signature_token}}"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "const token = pm.collectionVariables.get(\"access_token\");",
+              "const ByteBuffer = require(\"buffer\").Buffer;",
+              "if (!token) throw new Error(\"Le contrôle négatif exige un jeton issu du test positif\");",
+              "const parts = token.split(\".\");",
+              "const signature = ByteBuffer.from(parts[2].replace(/-/g, \"+\").replace(/_/g, \"/\"), \"base64\");",
+              "signature[signature.length - 1] ^= 1;",
+              "parts[2] = signature.toString(\"base64\").replace(/\\+/g, \"-\").replace(/\\//g, \"_\").replace(/=+$/, \"\");",
+              "pm.variables.set(\"invalid_signature_token\", parts.join(\".\"));",
+              "pm.test(\"Seule la signature est modifiée\", () => {",
+              "  const original = token.split(\".\");",
+              "  pm.expect(parts.slice(0, 2)).to.eql(original.slice(0, 2));",
+              "  pm.expect(parts[2]).not.to.eql(original[2]);",
+              "});"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 401\", () => pm.response.to.have.status(401));",
+              "pm.test(\"En-tête Authorization résolu pour le jeton modifié\", () => {",
+              "  const modified = pm.variables.get(\"invalid_signature_token\");",
+              "  const wire = pm.variables.replaceIn(pm.request.headers.get(\"Authorization\"));",
+              "  pm.expect(Boolean(modified && wire === \"Bearer \" + modified)).to.be.true;",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "09 · Commandes — en-tête Bearer mal formé → 401",
+      "request": {
+        "method": "GET",
+        "url": "{{app}}/api/orders",
+        "auth": {
+          "type": "noauth"
+        },
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer not a token"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 401\", () => pm.response.to.have.status(401));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "10 · Détail : Commandes → Inventaire (Feign) → 200",
       "request": {
         "method": "GET",
         "auth": {
@@ -318,7 +414,7 @@
       ]
     },
     {
-      "name": "09 · Mot de passe — Sara",
+      "name": "11 · Mot de passe — Sara",
       "request": {
         "method": "POST",
         "url": "{{issuer}}/protocol/openid-connect/token",
@@ -385,7 +481,7 @@
               "  } else {",
               "    pm.collectionVariables.unset(\"refresh_token\");",
               "  }",
-              "  const expected = pm.collectionVariables.get(\"expected_access_ttl\");",
+              "  const expected = pm.variables.get(\"expected_access_ttl\");",
               "  if (expected) {",
               "    pm.test(\"Durée Access JWT conforme à la configuration\", () => pm.expect(access.exp-access.iat).to.eql(Number(expected)));",
               "  }",
@@ -396,7 +492,7 @@
       ]
     },
     {
-      "name": "10 · Catalogue avec ADMIN → 200",
+      "name": "12 · Catalogue avec ADMIN → 200",
       "request": {
         "method": "GET",
         "auth": {
@@ -423,7 +519,7 @@
       ]
     },
     {
-      "name": "11 · Création par gestionnaire → 201",
+      "name": "13 · Création par gestionnaire → 201",
       "request": {
         "method": "POST",
         "auth": {
@@ -458,7 +554,7 @@
       ]
     },
     {
-      "name": "12 · Lire les commandes → 200",
+      "name": "14 · Lire les commandes → 200",
       "request": {
         "method": "GET",
         "auth": {
@@ -485,7 +581,7 @@
       ]
     },
     {
-      "name": "13 · Client ID + secret (HTTP Basic)",
+      "name": "15 · Client ID + secret (HTTP Basic)",
       "request": {
         "method": "POST",
         "url": "{{issuer}}/protocol/openid-connect/token",
@@ -544,7 +640,7 @@
               "  } else {",
               "    pm.collectionVariables.unset(\"refresh_token\");",
               "  }",
-              "  const expected = pm.collectionVariables.get(\"expected_access_ttl\");",
+              "  const expected = pm.variables.get(\"expected_access_ttl\");",
               "  if (expected) {",
               "    pm.test(\"Durée Access JWT conforme à la configuration\", () => pm.expect(access.exp-access.iat).to.eql(Number(expected)));",
               "  }",
@@ -556,7 +652,7 @@
       ]
     },
     {
-      "name": "14 · Inventaire avec jeton machine → 200",
+      "name": "16 · Inventaire avec jeton machine → 200",
       "request": {
         "method": "GET",
         "auth": {
@@ -596,17 +692,17 @@
     },
     {
       "key": "alice_password",
-      "value": "Alice-TP-19!",
+      "value": "",
       "type": "string"
     },
     {
       "key": "sara_password",
-      "value": "Sara-TP-19!",
+      "value": "",
       "type": "string"
     },
     {
       "key": "machine_secret",
-      "value": "tp-machine-secret-local-only",
+      "value": "",
       "type": "string"
     },
     {
@@ -621,7 +717,12 @@
     },
     {
       "key": "expected_access_ttl",
-      "value": "",
+      "value": "180",
+      "type": "string"
+    },
+    {
+      "key": "expected_refresh_ttl",
+      "value": "900",
       "type": "string"
     }
   ]
