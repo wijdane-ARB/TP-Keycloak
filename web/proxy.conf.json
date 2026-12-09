@@ -1,0 +1,1 @@
+{"/api/products":{"target":"http://127.0.0.1:18081","secure":false},"/api/products/**":{"target":"http://127.0.0.1:18081","secure":false},"/api/orders":{"target":"http://127.0.0.1:18082","secure":false},"/api/orders/**":{"target":"http://127.0.0.1:18082","secure":false}}
