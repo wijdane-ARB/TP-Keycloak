@@ -1,0 +1,166 @@
+{
+  "realm": "bdcc-realm",
+  "enabled": true,
+  "displayName": "TP e-commerce",
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "accessTokenLifespan": 180,
+  "ssoSessionIdleTimeout": 900,
+  "ssoSessionMaxLifespan": 3600,
+  "revokeRefreshToken": true,
+  "refreshTokenMaxReuse": 0,
+  "roles": {
+    "realm": [
+      {
+        "name": "USER"
+      },
+      {
+        "name": "ADMIN"
+      }
+    ]
+  },
+  "clients": [
+    {
+      "enabled": true,
+      "protocol": "openid-connect",
+      "implicitFlowEnabled": false,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "clientId": "ecom-client-ang",
+      "publicClient": true,
+      "redirectUris": [
+        "http://localhost:14200/",
+        "http://localhost:14200/silent-check-sso.html"
+      ],
+      "webOrigins": [
+        "http://localhost:14200"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:14200/"
+      },
+      "protocolMappers": [
+        {
+          "name": "tp-api-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "tp-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "protocol": "openid-connect",
+      "implicitFlowEnabled": false,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": true,
+      "serviceAccountsEnabled": false,
+      "clientId": "tp-postman",
+      "publicClient": true,
+      "protocolMappers": [
+        {
+          "name": "tp-api-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "tp-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
+      ]
+    },
+    {
+      "enabled": true,
+      "protocol": "openid-connect",
+      "implicitFlowEnabled": false,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "clientId": "tp-machine",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "tp-machine-secret-local-only",
+      "protocolMappers": [
+        {
+          "name": "tp-api-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "tp-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "alice",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "alice",
+      "lastName": "TP",
+      "email": "alice@example.invalid",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "Alice-TP-19!",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "USER"
+      ]
+    },
+    {
+      "username": "sara",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "sara",
+      "lastName": "TP",
+      "email": "sara@example.invalid",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "Sara-TP-19!",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "USER",
+        "ADMIN"
+      ]
+    },
+    {
+      "username": "nadir",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "nadir",
+      "lastName": "TP",
+      "email": "nadir@example.invalid",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "Nadir-TP-19!",
+          "temporary": false
+        }
+      ],
+      "realmRoles": []
+    },
+    {
+      "username": "service-account-tp-machine",
+      "enabled": true,
+      "serviceAccountClientId": "tp-machine",
+      "realmRoles": [
+        "ADMIN"
+      ]
+    }
+  ]
+}
