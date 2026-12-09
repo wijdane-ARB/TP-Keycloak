@@ -10,14 +10,35 @@ reprend le découpage e-commerce du cours : un service **inventaire**, un servic
 > TP et ne doit pas être utilisé dans une application réelle. Pour Angular :
 > code d’autorisation et PKCE S256, sans secret dans le navigateur.
 
+## Objectifs et technologies
+
+Le TP montre comment laisser Keycloak gérer l’identité, comment faire respecter
+les rôles par les API même sans Angular, et comment propager le jeton sur un
+appel interne. Il utilise **Keycloak 19.0.3**, **Java 17**, **Spring Boot 3.5.8**,
+Spring Security OAuth2 Resource Server, Spring Cloud OpenFeign, H2, **Angular 20**,
+`keycloak-angular`, Nginx, Docker Compose et Postman/Newman.
+
+```mermaid
+flowchart LR
+  B["Navigateur · Angular"] <-->|"OIDC : code + PKCE S256"| K["Keycloak 19 · bdcc-realm"]
+  P["Postman · TP local"] -->|"Password, Refresh, Client Credentials"| K
+  B -->|"Bearer"| N["Nginx · proxy local"]
+  P -->|"Bearer"| N
+  N --> I["Inventaire · Spring + H2"]
+  N --> O["Commandes · Spring + H2"]
+  O -->|"OpenFeign · même Bearer"| I
+  I -.->|"Clés publiques JWKS"| K
+  O -.->|"Clés publiques JWKS"| K
+```
+
 ## 1. Démarrage sur Windows (PowerShell)
 
 Prérequis : Docker Desktop en mode conteneurs Linux et Postman. Le premier
 démarrage télécharge les images et les dépendances de compilation. Décompresser
-le ZIP, puis ouvrir PowerShell dans le dossier qui contient `compose.yaml`.
+le ZIP ou cloner ce dépôt, puis ouvrir PowerShell dans le dossier qui contient `compose.yaml`.
 
 ```powershell
-Copy-Item .env.example .env
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 notepad .env
 docker compose config --quiet
 docker compose pull keycloak
@@ -38,7 +59,10 @@ navigateur : le changer en `127.0.0.1` change l’origine et les URL de redirect
 
 Le compte `tp-admin` est créé au premier démarrage dans `master`. Il est
 distinct de `alice`, `sara` et `nadir` qui appartiennent au realm applicatif.
-Le volume nommé conserve la configuration après arrêt. Si Keycloak démarre
+Le volume nommé `kc-state` conserve la configuration après arrêt. Il est monté
+sur `/opt/keycloak/data`, accessible en écriture à Keycloak. Si tu avais déjà
+rempli l’ancien volume `kc-data`, conserve-le et sauvegarde le realm avant de
+passer au nouveau : aucun contenu n’est migré automatiquement. Si Keycloak démarre
 mais ne réimporte pas un JSON modifié, c’est normal : il n’écrase pas un realm
 existant. Modifier les paramètres dans la console. `docker compose down` arrête
 le projet sans supprimer le volume ; ne pas ajouter `-v` pour garder le travail.
@@ -73,19 +97,60 @@ identifiants doivent correspondre au realm importé et aux URL du projet.
    affecter les rôles suivants. Pour le compte de service, passer par l’onglet
    **Service accounts roles** du client `tp-machine`.
 
-| Compte de test | Mot de passe local | Rôles métier |
-| --- | --- | --- |
-| alice | `Alice-TP-19!` | USER |
-| sara | `Sara-TP-19!` | USER, ADMIN |
-| nadir | `Nadir-TP-19!` | Aucun |
-| service-account-tp-machine | Pas de mot de passe utilisateur | ADMIN (démonstration machine) |
+| Compte de test | Rôles métier |
+| --- | --- |
+| alice | USER |
+| sara | USER, ADMIN |
+| nadir | Aucun |
+| service-account-tp-machine | ADMIN (démonstration machine) |
+
+### Import et export du realm
+
+L’import automatique lit `keycloak/bdcc-realm-realm.json`. Pour vérifier la
+portabilité sans toucher au volume actif, le script ci-dessous importe la
+fixture dans une base vide, l’exporte, réimporte dans une autre base et vérifie
+les noms attendus des rôles, comptes et clients. Les exports temporaires,
+susceptibles de contenir des secrets, ne quittent pas le conteneur.
+
+```powershell
+$fixture = (Resolve-Path .\keycloak\bdcc-realm-realm.json).ProviderPath
+$script = (Resolve-Path .\scripts\verify-realm-roundtrip.sh).ProviderPath
+docker run --rm --network none --entrypoint /bin/bash `
+  --mount "type=bind,source=$fixture,target=/tmp/tp-realm.json,readonly" `
+  --mount "type=bind,source=$script,target=/tmp/tp-roundtrip.sh,readonly" `
+  quay.io/keycloak/keycloak:19.0.3 /tmp/tp-roundtrip.sh /tmp/tp-realm.json
+```
+
+Pour sauvegarder un realm réel, arrêter d’abord Keycloak et utiliser
+`kc.sh export --realm bdcc-realm --file <chemin-privé>` hors ligne. Conserver
+le fichier en privé et l’exclure de Git. Un **Partial Export** dans la console
+n’est pas une sauvegarde complète des utilisateurs.
+
+### OAuth 2.0, OpenID Connect et JWT
+
+OAuth 2.0 fournit un jeton d’accès pour appeler une ressource ; OpenID Connect
+ajoute l’identité de l’utilisateur et, pour la connexion, un ID token. Notre
+SPA redirige vers Keycloak, reçoit un code à usage unique et l’échange à
+l’aide du vérificateur PKCE, sans secret de client dans Angular. Le refresh
+token sert à renouveler la session côté Keycloak, pas à appeler Spring.
+
+Un JWT signé a trois segments Base64URL : **en-tête** (algorithme, identifiant
+de clé), **contenu** (émetteur, audience, dates, rôles) et **signature**. Un
+jeton simplement décodé n’est pas jugé valide : les deux API vérifient
+la signature avec les clés publiques JWKS, l’émetteur, l’audience, le type
+`Bearer` et l’expiration. Les rôles `USER` et `ADMIN` du realm sont convertis
+en autorités Spring `ROLE_USER` et `ROLE_ADMIN`. Un jeton invalide donne
+**401** ; un jeton valide sans l’autorité requise donne **403**.
 
 ### Postman
 
 Importer `postman/TP-Keycloak-19.postman_collection.json`, utiliser le client
-de bureau et exécuter les requêtes **01 à 14 dans l’ordre**. La requête 02
+de bureau. Dans un environnement **local** non partagé, renseigner `alice_password`,
+`sara_password` et `machine_secret` avec les valeurs de l’instance de TP (ou
+celles de la fixture locale si le realm a été importé sans modification).
+Exécuter toutes les requêtes **dans l’ordre**. La requête 02
 remplace le refresh token en mémoire ; relancer 01 si la session a expiré.
-La requête 13 utilise HTTP Basic avec `tp-machine` et le secret de l’onglet
+La requête « Client ID + secret » utilise HTTP Basic avec `tp-machine` et le secret de l’onglet
 Credentials. Elle ne doit pas renvoyer de refresh token avec cette configuration.
 Ne pas synchroniser, partager ni exporter une collection contenant des jetons
 réels. Pour une capture, ne montrer que les claims sélectionnés dans la console
@@ -103,11 +168,11 @@ Vider `access_token` et `refresh_token` dans les variables après le TP.
   Token Lifespan* de 3 min à 90 s. Dans **Realm settings → Sessions** (ou onglet
   **Tokens** selon le thème de console), changer *SSO Session Idle* de 15 à
   5 minutes ; garder *SSO Session Max* à 1 h. Relancer 01 pour obtenir des
-  jetons neufs. Renseigner `expected_access_ttl` à `90` pour l’assertion
-  Postman. Le refresh est lié à la session (et à ses limites), pas au seul
+  jetons neufs. Renseigner `expected_access_ttl` à `90` et `expected_refresh_ttl` à
+  `300` pour les assertions Postman. Le refresh est lié à la session (et à ses limites), pas au seul
   réglage de l’access token. *Revoke Refresh Token* est activé et *Refresh Token
   Max Reuse* vaut 0. Un refresh réussi remplace le jeton précédent.
-  Remettre ensuite 180 s, 15 min et vider `expected_access_ttl`.
+  Remettre ensuite les réglages à 180 s et 15 min, et les variables à `180` et `900`.
 
 ## 3. Partie 2 · démonstration dans Angular
 
@@ -201,6 +266,47 @@ npm.cmd start
 
 Le serveur Angular utilise `proxy.conf.json` dans ce mode. Ne pas démarrer
 Compose en parallèle : Keycloak et le frontend partageraient leurs ports.
+
+## 5. Vérifier et présenter
+
+```powershell
+# Depuis la racine ; Java 17, Maven, Node et Python 3 pour ces vérifications :
+mvn -f services/pom.xml verify
+npm.cmd --prefix web ci
+npm.cmd --prefix web run build
+npm.cmd install --prefix qa --no-save --package-lock=false newman@6.2.2
+node qa/newman.cjs
+py -3 tests/smoke.py
+```
+
+Le [guide des tests JWT](tests/README.md) explique le scénario sur une instance
+jetable pour un vrai jeton expiré. Les résultats et limites sont détaillés
+dans [VERIFICATION.md](VERIFICATION.md).
+
+### Captures et présentation
+
+[Galerie complète et contexte des captures](screenshots/README.md).
+
+![Écran de connexion Keycloak du royaume de démonstration](screenshots/01-connexion-keycloak.png)
+![Accès aux produits refusé à Alice, qui a uniquement le rôle USER](screenshots/03-alice-acces-produits-refuse.png)
+![Détail de la commande avec le produit et le stock récupérés depuis Inventaire](screenshots/06-sara-detail-inventaire.png)
+
+**En soutenance (3 minutes).** Montrer d’abord le realm, ses trois clients et
+ses rôles. Dans Postman, comparer les durées des deux jetons sans afficher leurs
+valeurs, puis expliquer la rotation et la différence entre 401 et 403. Dans
+Angular, montrer la commande d’Alice, le refus du catalogue, puis la création
+de commande par Sara. Expliquer de quel service provient le stock et pourquoi
+aucun secret de client n’est stocké dans Angular.
+
+## Conclusion et comparaison au cours
+
+Comme dans le [dépôt du professeur](ALIGNEMENT-COURS.md), deux services Spring
+et un client Angular partagent le realm `bdcc-realm`. Le service Commandes
+enrichit la liste et le détail via Inventaire en transmettant le jeton de
+l’utilisateur. Les différences volontaires sont le proxy local, les ports
+distincts, PKCE S256 et les contrôles d’audience et de signature explicites.
+La page Clients reste une vue de démonstration. H2 garde les données durant
+l’exécution seulement. Ce TP n’est pas un déploiement de production.
 
 ## Références
 
