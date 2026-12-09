@@ -4,3 +4,10 @@ dist/
 target/
 .angular/
 *.log
+
+# Exports Keycloak locaux : ils peuvent contenir des secrets ou des données utilisateur.
+keycloak/exports/
+
+# Cache local des tests Python
+__pycache__/
+*.py[cod]
