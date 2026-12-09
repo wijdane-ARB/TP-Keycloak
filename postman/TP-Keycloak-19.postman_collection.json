@@ -1,0 +1,628 @@
+{
+  "info": {
+    "name": "TP Keycloak 19 · version cours",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Démo locale uniquement. La collection lit et conserve les jetons en mémoire Postman. Ne pas exporter de jetons ni de variables après exécution."
+  },
+  "item": [
+    {
+      "name": "01 · Mot de passe — Alice",
+      "request": {
+        "method": "POST",
+        "url": "{{issuer}}/protocol/openid-connect/token",
+        "body": {
+          "mode": "urlencoded",
+          "urlencoded": [
+            {
+              "key": "grant_type",
+              "value": "password",
+              "type": "text"
+            },
+            {
+              "key": "client_id",
+              "value": "tp-postman",
+              "type": "text"
+            },
+            {
+              "key": "username",
+              "value": "alice",
+              "type": "text"
+            },
+            {
+              "key": "password",
+              "value": "{{alice_password}}",
+              "type": "text"
+            },
+            {
+              "key": "scope",
+              "value": "openid",
+              "type": "text"
+            }
+          ]
+        },
+        "auth": {
+          "type": "noauth"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+              "if (pm.response.code === 200) {",
+              "  const data = pm.response.json();",
+              "  pm.test(\"Access token reçu\", () => pm.expect(data.access_token).to.be.a(\"string\"));",
+              "  const Buffer = require(\"buffer\").Buffer;",
+              "  function inspect(name, jwt) {",
+              "    if (!jwt) return;",
+              "    const parts = jwt.split(\".\");",
+              "    const decode = x => JSON.parse(Buffer.from(x.replace(/-/g, \"+\").replace(/_/g, \"/\"), \"base64\").toString(\"utf8\"));",
+              "    const header = decode(parts[0]);",
+              "    const {iss, aud, azp, typ, iat, exp, realm_access} = decode(parts[1]);",
+              "    // Inspection pédagogique locale : aucun jeton brut ni signature dans la console.",
+              "    console.log(name, {alg: header.alg, kid: header.kid, iss, aud, azp, typ, iat, exp, duree: exp-iat, roles: realm_access && realm_access.roles});",
+              "    return {exp, iat};",
+              "  }",
+              "  pm.collectionVariables.set(\"access_token\", data.access_token);",
+              "  const access = inspect(\"Access JWT\", data.access_token);",
+              "  if (data.refresh_token) {",
+              "    pm.collectionVariables.set(\"refresh_token\", data.refresh_token);",
+              "    inspect(\"Refresh JWT\", data.refresh_token);",
+              "  } else {",
+              "    pm.collectionVariables.unset(\"refresh_token\");",
+              "  }",
+              "  const expected = pm.collectionVariables.get(\"expected_access_ttl\");",
+              "  if (expected) {",
+              "    pm.test(\"Durée Access JWT conforme à la configuration\", () => pm.expect(access.exp-access.iat).to.eql(Number(expected)));",
+              "  }",
+              "}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "02 · Actualisation du jeton",
+      "request": {
+        "method": "POST",
+        "url": "{{issuer}}/protocol/openid-connect/token",
+        "body": {
+          "mode": "urlencoded",
+          "urlencoded": [
+            {
+              "key": "grant_type",
+              "value": "refresh_token",
+              "type": "text"
+            },
+            {
+              "key": "client_id",
+              "value": "tp-postman",
+              "type": "text"
+            },
+            {
+              "key": "refresh_token",
+              "value": "{{refresh_token}}",
+              "type": "text"
+            }
+          ]
+        },
+        "auth": {
+          "type": "noauth"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+              "if (pm.response.code === 200) {",
+              "  const data = pm.response.json();",
+              "  pm.test(\"Access token reçu\", () => pm.expect(data.access_token).to.be.a(\"string\"));",
+              "  const Buffer = require(\"buffer\").Buffer;",
+              "  function inspect(name, jwt) {",
+              "    if (!jwt) return;",
+              "    const parts = jwt.split(\".\");",
+              "    const decode = x => JSON.parse(Buffer.from(x.replace(/-/g, \"+\").replace(/_/g, \"/\"), \"base64\").toString(\"utf8\"));",
+              "    const header = decode(parts[0]);",
+              "    const {iss, aud, azp, typ, iat, exp, realm_access} = decode(parts[1]);",
+              "    // Inspection pédagogique locale : aucun jeton brut ni signature dans la console.",
+              "    console.log(name, {alg: header.alg, kid: header.kid, iss, aud, azp, typ, iat, exp, duree: exp-iat, roles: realm_access && realm_access.roles});",
+              "    return {exp, iat};",
+              "  }",
+              "  pm.collectionVariables.set(\"access_token\", data.access_token);",
+              "  const access = inspect(\"Access JWT\", data.access_token);",
+              "  if (data.refresh_token) {",
+              "    pm.collectionVariables.set(\"refresh_token\", data.refresh_token);",
+              "    inspect(\"Refresh JWT\", data.refresh_token);",
+              "  } else {",
+              "    pm.collectionVariables.unset(\"refresh_token\");",
+              "  }",
+              "  const expected = pm.collectionVariables.get(\"expected_access_ttl\");",
+              "  if (expected) {",
+              "    pm.test(\"Durée Access JWT conforme à la configuration\", () => pm.expect(access.exp-access.iat).to.eql(Number(expected)));",
+              "  }",
+              "}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "03 · Inventaire anonyme → 401",
+      "request": {
+        "method": "GET",
+        "auth": {
+          "type": "noauth"
+        },
+        "header": [],
+        "url": "{{app}}/api/products"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 401\", () => pm.response.to.have.status(401));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "04 · Catalogue avec USER → 403",
+      "request": {
+        "method": "GET",
+        "auth": {
+          "type": "noauth"
+        },
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{access_token}}"
+          }
+        ],
+        "url": "{{app}}/api/products"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 403\", () => pm.response.to.have.status(403));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "05 · Création par lecteur → 403",
+      "request": {
+        "method": "POST",
+        "auth": {
+          "type": "noauth"
+        },
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{access_token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{app}}/api/orders",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"productId\":1,\"quantity\":1}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 403\", () => pm.response.to.have.status(403));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "06 · Refresh non accepté comme Bearer → 401",
+      "request": {
+        "method": "GET",
+        "auth": {
+          "type": "noauth"
+        },
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{refresh_token}}"
+          }
+        ],
+        "url": "{{app}}/api/products"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 401\", () => pm.response.to.have.status(401));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "07 · Commandes avec USER → 200",
+      "request": {
+        "method": "GET",
+        "auth": {
+          "type": "noauth"
+        },
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{access_token}}"
+          }
+        ],
+        "url": "{{app}}/api/orders"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "08 · Détail : Commandes → Inventaire (Feign) → 200",
+      "request": {
+        "method": "GET",
+        "auth": {
+          "type": "noauth"
+        },
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{access_token}}"
+          }
+        ],
+        "url": "{{app}}/api/orders/1"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+              "pm.test(\"Produit obtenu auprès d’Inventaire\", () => pm.expect(pm.response.json().items[0].product.name).to.eql(\"Clavier\"));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "09 · Mot de passe — Sara",
+      "request": {
+        "method": "POST",
+        "url": "{{issuer}}/protocol/openid-connect/token",
+        "body": {
+          "mode": "urlencoded",
+          "urlencoded": [
+            {
+              "key": "grant_type",
+              "value": "password",
+              "type": "text"
+            },
+            {
+              "key": "client_id",
+              "value": "tp-postman",
+              "type": "text"
+            },
+            {
+              "key": "username",
+              "value": "sara",
+              "type": "text"
+            },
+            {
+              "key": "password",
+              "value": "{{sara_password}}",
+              "type": "text"
+            },
+            {
+              "key": "scope",
+              "value": "openid",
+              "type": "text"
+            }
+          ]
+        },
+        "auth": {
+          "type": "noauth"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+              "if (pm.response.code === 200) {",
+              "  const data = pm.response.json();",
+              "  pm.test(\"Access token reçu\", () => pm.expect(data.access_token).to.be.a(\"string\"));",
+              "  const Buffer = require(\"buffer\").Buffer;",
+              "  function inspect(name, jwt) {",
+              "    if (!jwt) return;",
+              "    const parts = jwt.split(\".\");",
+              "    const decode = x => JSON.parse(Buffer.from(x.replace(/-/g, \"+\").replace(/_/g, \"/\"), \"base64\").toString(\"utf8\"));",
+              "    const header = decode(parts[0]);",
+              "    const {iss, aud, azp, typ, iat, exp, realm_access} = decode(parts[1]);",
+              "    // Inspection pédagogique locale : aucun jeton brut ni signature dans la console.",
+              "    console.log(name, {alg: header.alg, kid: header.kid, iss, aud, azp, typ, iat, exp, duree: exp-iat, roles: realm_access && realm_access.roles});",
+              "    return {exp, iat};",
+              "  }",
+              "  pm.collectionVariables.set(\"access_token\", data.access_token);",
+              "  const access = inspect(\"Access JWT\", data.access_token);",
+              "  if (data.refresh_token) {",
+              "    pm.collectionVariables.set(\"refresh_token\", data.refresh_token);",
+              "    inspect(\"Refresh JWT\", data.refresh_token);",
+              "  } else {",
+              "    pm.collectionVariables.unset(\"refresh_token\");",
+              "  }",
+              "  const expected = pm.collectionVariables.get(\"expected_access_ttl\");",
+              "  if (expected) {",
+              "    pm.test(\"Durée Access JWT conforme à la configuration\", () => pm.expect(access.exp-access.iat).to.eql(Number(expected)));",
+              "  }",
+              "}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "10 · Catalogue avec ADMIN → 200",
+      "request": {
+        "method": "GET",
+        "auth": {
+          "type": "noauth"
+        },
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{access_token}}"
+          }
+        ],
+        "url": "{{app}}/api/products"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "11 · Création par gestionnaire → 201",
+      "request": {
+        "method": "POST",
+        "auth": {
+          "type": "noauth"
+        },
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{access_token}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{app}}/api/orders",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"productId\":1,\"quantity\":1}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "12 · Lire les commandes → 200",
+      "request": {
+        "method": "GET",
+        "auth": {
+          "type": "noauth"
+        },
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{access_token}}"
+          }
+        ],
+        "url": "{{app}}/api/orders"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "13 · Client ID + secret (HTTP Basic)",
+      "request": {
+        "method": "POST",
+        "url": "{{issuer}}/protocol/openid-connect/token",
+        "body": {
+          "mode": "urlencoded",
+          "urlencoded": [
+            {
+              "key": "grant_type",
+              "value": "client_credentials",
+              "type": "text"
+            }
+          ]
+        },
+        "auth": {
+          "type": "basic",
+          "basic": [
+            {
+              "key": "username",
+              "value": "tp-machine",
+              "type": "string"
+            },
+            {
+              "key": "password",
+              "value": "{{machine_secret}}",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+              "if (pm.response.code === 200) {",
+              "  const data = pm.response.json();",
+              "  pm.test(\"Access token reçu\", () => pm.expect(data.access_token).to.be.a(\"string\"));",
+              "  const Buffer = require(\"buffer\").Buffer;",
+              "  function inspect(name, jwt) {",
+              "    if (!jwt) return;",
+              "    const parts = jwt.split(\".\");",
+              "    const decode = x => JSON.parse(Buffer.from(x.replace(/-/g, \"+\").replace(/_/g, \"/\"), \"base64\").toString(\"utf8\"));",
+              "    const header = decode(parts[0]);",
+              "    const {iss, aud, azp, typ, iat, exp, realm_access} = decode(parts[1]);",
+              "    // Inspection pédagogique locale : aucun jeton brut ni signature dans la console.",
+              "    console.log(name, {alg: header.alg, kid: header.kid, iss, aud, azp, typ, iat, exp, duree: exp-iat, roles: realm_access && realm_access.roles});",
+              "    return {exp, iat};",
+              "  }",
+              "  pm.collectionVariables.set(\"access_token\", data.access_token);",
+              "  const access = inspect(\"Access JWT\", data.access_token);",
+              "  if (data.refresh_token) {",
+              "    pm.collectionVariables.set(\"refresh_token\", data.refresh_token);",
+              "    inspect(\"Refresh JWT\", data.refresh_token);",
+              "  } else {",
+              "    pm.collectionVariables.unset(\"refresh_token\");",
+              "  }",
+              "  const expected = pm.collectionVariables.get(\"expected_access_ttl\");",
+              "  if (expected) {",
+              "    pm.test(\"Durée Access JWT conforme à la configuration\", () => pm.expect(access.exp-access.iat).to.eql(Number(expected)));",
+              "  }",
+              "}",
+              "pm.test(\"Pas de refresh token pour le compte de service\", () => pm.expect(pm.response.json()).not.to.have.property(\"refresh_token\"));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "14 · Inventaire avec jeton machine → 200",
+      "request": {
+        "method": "GET",
+        "auth": {
+          "type": "noauth"
+        },
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{access_token}}"
+          }
+        ],
+        "url": "{{app}}/api/products"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "issuer",
+      "value": "http://localhost:18080/realms/bdcc-realm",
+      "type": "string"
+    },
+    {
+      "key": "app",
+      "value": "http://localhost:14200",
+      "type": "string"
+    },
+    {
+      "key": "alice_password",
+      "value": "Alice-TP-19!",
+      "type": "string"
+    },
+    {
+      "key": "sara_password",
+      "value": "Sara-TP-19!",
+      "type": "string"
+    },
+    {
+      "key": "machine_secret",
+      "value": "tp-machine-secret-local-only",
+      "type": "string"
+    },
+    {
+      "key": "access_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "refresh_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "expected_access_ttl",
+      "value": "",
+      "type": "string"
+    }
+  ]
+}
